@@ -18,7 +18,7 @@ apt-cache depends patroni \
         | grep -Ev '^python3-(sphinx|etcd|consul|kazoo|kubernetes)' \
         | xargs apt-get install -y "${BUILD_PACKAGES[@]}" python3-pystache python3-requests
 
-pip3 install setuptools
+pip3 install setuptools --break-system-packages
 
 if [ "$DEMO" != "true" ]; then
     EXTRAS=",etcd,consul,zookeeper,aws"
@@ -31,19 +31,20 @@ if [ "$DEMO" != "true" ]; then
         python3-cachetools \
         python3-pyasn1-modules \
         python3-rsa \
-        python3-s3transfer
+        python3-s3transfer \
+        python3-babel
 
     find /usr/share/python-babel-localedata/locale-data -type f ! -name 'en_US*.dat' -delete
 
     pip3 install protobuf \
-            'git+https://github.com/zalando/pg_view.git@master#egg=pg-view'
+            'git+https://github.com/zalando/pg_view.git@master#egg=pg-view' --break-system-packages
 else
     EXTRAS=""
 fi
 
-pip3 install "patroni[kubernetes$EXTRAS]==$PATRONIVERSION"
+pip3 install "patroni[kubernetes$EXTRAS]==$PATRONIVERSION" --break-system-packages
 
-for d in /usr/local/lib/python3.10 /usr/lib/python3; do
+for d in /usr/local/lib/python3.14 /usr/lib/python3; do
     cd $d/dist-packages
     find . -type d -name tests -print0 | xargs -0 rm -fr
     find . -type f -name 'test_*.py*' -delete

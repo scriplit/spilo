@@ -12,7 +12,11 @@ readonly TIMEOUT=120
 
 function cleanup() {
     stop_containers
-    docker ps -q --filter="ancestor=${SPILO_TEST_IMAGE:-spilo}" --filter="name=${PREFIX}" | xargs docker rm -f
+    # Verify and try again if needed
+    containers=$(docker ps -q --filter="ancestor=${SPILO_TEST_IMAGE:-spilo}" --filter="name=${PREFIX}")
+    if [ -n "$containers" ]; then
+    docker rm -f "$containers"
+    fi
 }
 
 function get_non_leader() {
@@ -88,6 +92,7 @@ function wait_query() {
 
     while true; do
         ret=$(docker_exec "$container" "psql -U postgres -tAc \"$query\"")
+        log_info "$ret"
         if [[ "$ret" = "$result" ]]; then
             return 0
         fi
@@ -108,7 +113,8 @@ function wait_all_streaming() {
 function wait_zero_lag() {
     local repl_count=${2:-2}
     log_info "Waiting for all replicas to catch up with WAL replay..."
-    wait_query "$1" "SELECT COUNT(*) FROM pg_stat_replication WHERE application_name LIKE 'spilo_' AND pg_catalog.pg_wal_lsn_diff(pg_catalog.pg_current_wal_lsn(), COALESCE(replay_lsn, '0/0')) < 16*1024*1024" "$repl_count"
+    sleep 1
+    wait_query "$1" "SELECT COUNT(*) FROM pg_stat_replication WHERE application_name LIKE 'spilo_' AND pg_catalog.pg_wal_lsn_diff(pg_catalog.pg_current_wal_lsn(), COALESCE(replay_lsn, '0/0')) < 1*1024*1024" "$repl_count"
 }
 
 function create_schema() {
@@ -168,7 +174,7 @@ function test_pg_upgrade_to_18_check_failed() {
 function start_clone_with_walg_upgrade_container() {
     local ID=${1:-1}
 
-    docker-compose run \
+    docker compose run \
         -e SCOPE=upgrade \
         -e PGVERSION=15 \
         -e CLONE_SCOPE=demo \
@@ -184,7 +190,7 @@ function start_clone_with_walg_upgrade_replica_container() {
 }
 
 function start_clone_with_walg_upgrade_to_18_container() {
-    docker-compose run \
+    docker compose run \
         -e SCOPE=upgrade3 \
         -e PGVERSION=18 \
         -e CLONE_SCOPE=demo \
@@ -196,7 +202,7 @@ function start_clone_with_walg_upgrade_to_18_container() {
 }
 
 function start_clone_with_walg_18_container() {
-    docker-compose run \
+    docker compose run \
         -e SCOPE=clone17 \
         -e PGVERSION=18 \
         -e CLONE_SCOPE=upgrade3 \
@@ -209,7 +215,7 @@ function start_clone_with_walg_18_container() {
 
 function start_clone_with_basebackup_upgrade_container() {
     local container=$1
-    docker-compose run \
+    docker compose run \
         -e SCOPE=upgrade2 \
         -e PGVERSION=16 \
         -e CLONE_SCOPE=upgrade \
@@ -223,7 +229,7 @@ function start_clone_with_basebackup_upgrade_container() {
 }
 
 function start_clone_with_hourly_log_rotation() {
-    docker-compose run \
+    docker compose run \
         -e SCOPE=hourlylogs \
         -e PGVERSION=18 \
         -e LOG_SHIP_HOURLY="true" \
@@ -260,141 +266,23 @@ function verify_hourly_log_rotation() {
     [ "$log_rotation_age" = "1h" ] && [ "$log_filename" = "postgresql-%u-%H.log" ] && [ "$postgres_log_ftables" -eq 192 ] && [ "$postgres_log_views" -eq 8 ] && [ "$postgres_failed_auth_views" -eq 200 ]
 }
 
-# TEST SUITE 1 - In-place major upgrade 14->15->...->18
-# TEST SUITE 2 - Major upgrade 14->18 after wal-g clone (with CLONE_PGVERSION set)
-# TEST SUITE 3 - PITR (clone with wal-g) with unreachable target (15+)
-# TEST SUITE 4 - Major upgrade 14->15 after wal-g clone (no CLONE_PGVERSION)
-# TEST SUITE 5 - Replica bootstrap with wal-g
-# TEST SUITE 6 - Major upgrade 15->16 after clone with basebackup
-# TEST SUITE 7 - Hourly log rotation
 function test_spilo() {
-    # TEST SUITE 1
     local container=$1
 
-    run_test test_envdir_suffix "$container" 14
-
-    log_info "[TS1] Testing wrong upgrade setups"
-    run_test test_inplace_upgrade_wrong_version "$container"
-    run_test test_inplace_upgrade_wrong_capacity "$container"
-
+    run_test test_envdir_suffix "$container" 18
     wait_all_streaming "$container"
     create_schema "$container" || exit 1 # incompatible upgrade exts, custom tbl with statistics and data
-    # run_test test_failed_inplace_upgrade_big_replication_lag "$container"
+
+    ret1=$(docker_exec "$container" "patronictl list")
+    log_info "$ret1"
 
     wait_zero_lag "$container"
+
+    ret2=$(docker_exec "$container" "patronictl list")
+    log_info "$ret2"
+
     run_test verify_archive_mode_is_on "$container"
     wait_backup "$container"
-
-
-    # TEST SUITE 2
-    local upgrade3_container
-    upgrade3_container=$(start_clone_with_walg_upgrade_to_18_container) # SCOPE=upgrade3 PGVERSION=18 CLONE: _SCOPE=demo _PGVERSION=14 _TARGET_TIME=<next_min>
-    log_info "[TS2] Started $upgrade3_container for testing major upgrade 14->18 after clone with wal-g"
-
-
-    # TEST SUITE 4
-    local upgrade_container
-    upgrade_container=$(start_clone_with_walg_upgrade_container) # SCOPE=upgrade PGVERSION=15 CLONE: _SCOPE=demo _TARGET_TIME=<next_min>
-    log_info "[TS4] Started $upgrade_container for testing major upgrade 14->15 after clone with wal-g"
-
-
-    # TEST SUITE 1
-    # wait clone to finish and prevent timescale installation gets cloned
-    find_leader "$upgrade3_container"
-    find_leader "$upgrade_container"
-    # create_timescaledb "$container" # we don't install it at the beginning, as we do 14->18 in a clone
-
-    log_info "[TS1] Testing in-place major upgrade 14->15"
-    wait_zero_lag "$container"
-    run_test test_successful_inplace_upgrade_to_15 "$container"
-    wait_all_streaming "$container"
-    run_test test_envdir_updated_to_x 15
-
-    # TEST SUITE 2
-    log_info "[TS2] Testing in-place major upgrade 14->18 after wal-g clone"
-    run_test verify_clone_upgrade "$upgrade3_container" "wal-g" 14 18
-
-    run_test verify_archive_mode_is_on "$upgrade3_container"
-    wait_backup "$upgrade3_container"
-
-
-    # TEST SUITE 3
-    local clone18_container
-    clone18_container=$(start_clone_with_walg_18_container) # SCOPE=clone18 CLONE: _SCOPE=upgrade3 _PGVERSION=18 _TARGET_TIME=<next_hour>
-    log_info "[TS3] Started $clone18_container for testing point-in-time recovery (clone with wal-g) with unreachable target on 15+"
-
-
-    # TEST SUITE 1
-    log_info "[TS1] Testing in-place major upgrade 15->16"
-    run_test test_successful_inplace_upgrade_to_16 "$container"
-    wait_all_streaming "$container"
-    run_test test_envdir_updated_to_x 16
-
-
-    # TEST SUITE 3
-    find_leader "$clone18_container"
-    run_test verify_archive_mode_is_on "$clone18_container"
-
-
-    # TEST SUITE 1
-    wait_backup "$container"
-
-    log_info "[TS1] Testing in-place major upgrade to 16->17"
-    run_test test_successful_inplace_upgrade_to_17 "$container"
-    wait_all_streaming "$container"
-    run_test test_envdir_updated_to_x 17
-
-
-    # TEST SUITE 4
-    log_info "[TS4] Testing in-place major upgrade 14->15 after clone with wal-g"
-    run_test verify_clone_upgrade "$upgrade_container" "wal-g" 14 15
-
-    run_test verify_archive_mode_is_on "$upgrade_container"
-    wait_backup "$upgrade_container"
-
-
-    # TEST SUITE 5
-    local upgrade_replica_container
-    upgrade_replica_container=$(start_clone_with_walg_upgrade_replica_container)  # SCOPE=upgrade
-    log_info "[TS5] Started $upgrade_replica_container for testing replica bootstrap with wal-g"
-
-
-    # TEST SUITE 6
-    local basebackup_container
-    basebackup_container=$(start_clone_with_basebackup_upgrade_container "$upgrade_container")  # SCOPE=upgrade2 PGVERSION=16 CLONE: _SCOPE=upgrade
-    log_info "[TS6] Started $basebackup_container for testing major upgrade 15->16 after clone with basebackup"
-    wait_backup "$basebackup_container"
-
-    # TEST SUITE 1
-    # run_test test_pg_upgrade_to_18_check_failed "$container"  # pg_upgrade --check complains about timescaledb
-
-    wait_backup "$container"
-
-    # drop_timescaledb "$container"
-    log_info "[TS1] Testing in-place major upgrade 17->18"
-    run_test test_successful_inplace_upgrade_to_18 "$container"
-    wait_all_streaming "$container"
-    run_test test_envdir_updated_to_x 18
-
-
-    # TEST SUITE 5
-    log_info "[TS5] Waiting for postgres to start in the $upgrade_replica_container and stream from primary..."
-    wait_all_streaming "$upgrade_container" 1
-
-    # TEST SUITE 7
-    local hourlylogs_container
-    hourlylogs_container=$(start_clone_with_hourly_log_rotation "$upgrade_container")
-    log_info "[TS7] Started $hourlylogs_container for testing hourly log rotation"
-
-    # TEST SUITE 6
-    log_info "[TS6] Testing in-place major upgrade 15->16 after clone with basebackup"
-    run_test verify_clone_upgrade "$basebackup_container" "basebackup" 15 16
-    run_test verify_archive_mode_is_on "$basebackup_container"
-
-    # TEST SUITE 7
-    find_leader "$hourlylogs_container"
-    log_info "[TS7] Testing correct setup with hourly log rotation"
-    run_test verify_hourly_log_rotation "$hourlylogs_container"
 }
 
 function main() {

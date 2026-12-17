@@ -29,11 +29,11 @@ apt-get install -y curl ca-certificates
 mkdir /builddeps/wal-g
 
 if [ "$ARCH" = "amd64" ]; then
-    PKG_NAME='wal-g-pg-22.04-amd64'
+    PKG_NAME='wal-g-pg-24.04-amd64'
 else
-    PKG_NAME='wal-g-pg-22.04-aarch64'
+    exit 1 # No such build atm
 fi
 
-curl -sL "https://github.com/wal-g/wal-g/releases/download/$WALG_VERSION/$PKG_NAME.tar.gz" \
+curl -sL "https://github.com/scriplit/wal-g/releases/download/$WALG_VERSION-s/$PKG_NAME.tar.gz" \
             | tar -C /builddeps/wal-g -xz
 mv "/builddeps/wal-g/$PKG_NAME" /builddeps/wal-g/wal-g

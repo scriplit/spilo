@@ -62,7 +62,7 @@ apt-get install -y \
     libevent-pthreads-2.1 \
     brotli \
     libbrotli1 \
-    python3.10 \
+    python3.14 \
     python3-psycopg2
 
 # forbid creation of a main cluster when package is installed
@@ -89,8 +89,6 @@ for version in $DEB_PG_SUPPORTED_VERSIONS; do
                 "postgresql-${version}-plpgsql-check"
                 "postgresql-${version}-pg-checksums"
                 "postgresql-${version}-pgq-node"
-                "postgresql-${version}-postgis-${POSTGIS_VERSION%.*}"
-                "postgresql-${version}-postgis-${POSTGIS_VERSION%.*}-scripts"
                 "postgresql-${version}-repack"
                 "postgresql-${version}-wal2json"
                 "postgresql-${version}-decoderbufs"
@@ -199,7 +197,7 @@ for version in $DEB_PG_SUPPORTED_VERSIONS; do
     PATH="/usr/lib/postgresql/$version/bin:$PATH" make -C postgresql-logfdw USE_PGXS=1 install-strip
 done
 
-apt-get install -y skytools3-ticker pgbouncer
+apt-get install -y pgbouncer
 
 sed -i "s/ main.*$/ main/g" /etc/apt/sources.list.d/pgdg.list
 apt-get update
@@ -207,13 +205,6 @@ apt-get install -y postgresql postgresql-server-dev-all postgresql-all libpq-dev
 for version in $DEB_PG_SUPPORTED_VERSIONS; do
     apt-get install -y "postgresql-server-dev-${version}"
 done
-
-if [ "$DEMO" != "true" ]; then
-    for version in $DEB_PG_SUPPORTED_VERSIONS; do
-        # create postgis symlinks to make it possible to perform update
-        ln -s "postgis-${POSTGIS_VERSION%.*}.so" "/usr/lib/postgresql/${version}/lib/postgis-2.5.so"
-    done
-fi
 
 # make it possible for cron to work without root
 gcc -s -shared -fPIC -o /usr/local/lib/cron_unprivileged.so cron_unprivileged.c
@@ -278,7 +269,7 @@ if [ "$DEMO" != "true" ]; then
 
         for e in pgq pgq_node plproxy address_standardizer address_standardizer_data_us; do
             orig=$(basename "$(find . -maxdepth 1 -type f -name "$e--*--*.sql" | head -n1)")
-            if [ "x$orig" != "x" ]; then
+            if [ "$orig" != "x" ]; then
                 for f in "$e"--*--*.sql; do
                     if [ "$f" != "$orig" ] && [ ! -L "$f" ] && diff "$f" "$orig" > /dev/null; then
                         echo "creating symlink $f -> $orig"
@@ -294,20 +285,16 @@ if [ "$DEMO" != "true" ]; then
             if [ "$v1" = "$v2" ]; then
                 started=1
             elif [ $started = 1 ]; then
-                for d1 in extension contrib contrib/postgis-$POSTGIS_VERSION; do
-                    cd "$v1/$d1"
-                    d2="$d1"
-                    d1="../../${v1##*/}/$d1"
-                    if [ "${d2%-*}" = "contrib/postgis" ]; then
-                        d1="../$d1"
+                d1="extension"
+                cd "$v1/$d1"
+                d2="$d1"
+                d1="../../${v1##*/}/$d1"
+                d2="$v2/$d2"
+                for f in *.html *.sql *.control *.pl; do
+                    if [ -f "$d2/$f" ] && [ ! -L "$d2/$f" ] && diff "$d2/$f" "$f" > /dev/null; then
+                        echo "creating symlink $d2/$f -> $d1/$f"
+                        rm "$d2/$f" && ln -s "$d1/$f" "$d2/$f"
                     fi
-                    d2="$v2/$d2"
-                    for f in *.html *.sql *.control *.pl; do
-                        if [ -f "$d2/$f" ] && [ ! -L "$d2/$f" ] && diff "$d2/$f" "$f" > /dev/null; then
-                            echo "creating symlink $d2/$f -> $d1/$f"
-                            rm "$d2/$f" && ln -s "$d1/$f" "$d2/$f"
-                        fi
-                    done
                 done
             fi
         done
