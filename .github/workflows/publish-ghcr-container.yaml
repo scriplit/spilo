@@ -11,7 +11,7 @@ env:
 jobs:
   publish:
     name: Build and push Spilo multiarch images
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: 'read'
       packages: 'write'
@@ -28,7 +28,7 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v5
       with:
-        python-version: '3.10'
+        python-version: '3.14'
 
     - name: Derive spilo image name
       id: image
