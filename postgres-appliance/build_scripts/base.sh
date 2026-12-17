@@ -62,7 +62,7 @@ apt-get install -y \
     libevent-pthreads-2.1 \
     brotli \
     libbrotli1 \
-    python3.10 \
+    python3.14 \
     python3-psycopg2
 
 # forbid creation of a main cluster when package is installed
@@ -199,7 +199,7 @@ for version in $DEB_PG_SUPPORTED_VERSIONS; do
     PATH="/usr/lib/postgresql/$version/bin:$PATH" make -C postgresql-logfdw USE_PGXS=1 install-strip
 done
 
-apt-get install -y skytools3-ticker pgbouncer
+apt-get install -y pgbouncer
 
 sed -i "s/ main.*$/ main/g" /etc/apt/sources.list.d/pgdg.list
 apt-get update
@@ -294,7 +294,7 @@ if [ "$DEMO" != "true" ]; then
             if [ "$v1" = "$v2" ]; then
                 started=1
             elif [ $started = 1 ]; then
-                for d1 in extension contrib contrib/postgis-$POSTGIS_VERSION; do
+                for d1 in extension ; do
                     cd "$v1/$d1"
                     d2="$d1"
                     d1="../../${v1##*/}/$d1"

@@ -1,17 +1,17 @@
-ARG BASE_IMAGE=ubuntu:22.04
+ARG BASE_IMAGE=ubuntu:26.04
 ARG PGVERSION=18
 ARG DEMO=false
 ARG COMPRESS=false
 ARG ADDITIONAL_LOCALES=
 
 
-FROM ubuntu:18.04 as ubuntu-18
+# FROM ubuntu:18.04 as ubuntu-18
 
-ARG ADDITIONAL_LOCALES
+# ARG ADDITIONAL_LOCALES
 
-COPY build_scripts/locales.sh /builddeps/
+# COPY build_scripts/locales.sh /builddeps/
 
-RUN bash /builddeps/locales.sh
+# RUN bash /builddeps/locales.sh
 
 
 FROM $BASE_IMAGE as dependencies-builder
@@ -36,7 +36,7 @@ COPY build_scripts/prepare.sh build_scripts/locales.sh /builddeps/
 
 RUN bash /builddeps/prepare.sh
 
-COPY --from=ubuntu-18 /usr/lib/locale/locale-archive /usr/lib/locale/locale-archive.18
+# COPY --from=ubuntu-18 /usr/lib/locale/locale-archive /usr/lib/locale/locale-archive.18
 
 COPY cron_unprivileged.c /builddeps/
 COPY build_scripts/base.sh /builddeps/
@@ -46,7 +46,7 @@ ARG PGVERSION
 ARG TIMESCALEDB_APACHE_ONLY=true
 ARG TIMESCALEDB_TOOLKIT=true
 ARG COMPRESS
-ARG PGOLDVERSIONS="14 15 16 17"
+ARG PGOLDVERSIONS=""
 ARG WITH_PERL=false
 
 ARG DEB_PG_SUPPORTED_VERSIONS="$PGOLDVERSIONS $PGVERSION"
