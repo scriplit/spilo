@@ -30,7 +30,10 @@ else
     EXTRAS=""
 fi
 
-"$VENV_PATH/bin/pip" install --no-cache-dir "patroni[kubernetes$EXTRAS]==$PATRONIVERSION"
+"$VENV_PATH/bin/pip" install --no-cache-dir \
+    six \
+    pystache \
+    "patroni[kubernetes$EXTRAS]==$PATRONIVERSION"
 
 # 5. Strip test files from the venv dynamically (no hardcoded Python version)
 SITE_PACKAGES=$("$VENV_PATH/bin/python" -c "import site; print(site.getsitepackages()[0])")
