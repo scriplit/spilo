@@ -46,6 +46,8 @@ find "$SITE_PACKAGES" -type f \( \
 \) -delete
 
 # 6. Clean up build tools and apt caches
+"$VENV_PATH/bin/pip" uninstall -y pip setuptools wheel
+
 apt-get purge -y "${BUILD_PACKAGES[@]}"
 apt-get autoremove -y
 apt-get clean

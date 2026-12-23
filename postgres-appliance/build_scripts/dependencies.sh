@@ -34,6 +34,6 @@ else
     exit 1 # No such build atm
 fi
 
-curl -sL "https://github.com/scriplit/wal-g/releases/download/$WALG_VERSION-s/$PKG_NAME.tar.gz" \
+curl -sL "https://github.com/scriplit/wal-g/releases/download/$WALG_VERSION-s2/$PKG_NAME.tar.gz" \
             | tar -C /builddeps/wal-g -xz
 mv "/builddeps/wal-g/$PKG_NAME" /builddeps/wal-g/wal-g

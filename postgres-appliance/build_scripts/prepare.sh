@@ -59,5 +59,7 @@ rm -rf /var/lib/apt/lists/* \
             /usr/share/doc \
             /usr/share/man \
             /usr/share/locale/?? \
-            /usr/share/locale/??_??
+            /usr/share/locale/??_?? \
+            /usr/bin/pebble \
+            /var/lib/pebble 
 find /var/log -type f -exec truncate --size 0 {} \;
