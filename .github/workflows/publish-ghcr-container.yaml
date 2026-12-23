@@ -55,7 +55,7 @@ jobs:
       uses: docker/build-push-action@v7
       with:
         context: "postgres-appliance/"
-        platform: linux/amd64
+        platforms: linux/amd64
         tags: ${{ steps.image.outputs.NAME }}
         load: true
 
@@ -69,7 +69,7 @@ jobs:
       uses: docker/build-push-action@v7
       with:
         context: "postgres-appliance/"
-        platform: linux/amd64
+        platforms: linux/amd64
         tags: "${{ steps.image.outputs.NAME }}"
         push: true
         
