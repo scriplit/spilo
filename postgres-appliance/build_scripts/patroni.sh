@@ -5,64 +5,53 @@
 ## ----------------
 
 export DEBIAN_FRONTEND=noninteractive
-
 set -ex
 
-BUILD_PACKAGES=(python3-pip python3-wheel python3-dev git patchutils binutils gcc)
+VENV_PATH="/opt/patroni/venv"
+BUILD_PACKAGES=(python3-venv python3-dev libpq-dev git gcc)
 
-apt-get update
+# 1. Update and upgrade existing OS packages to patch base CVEs
+apt-get update && apt-get upgrade -y
 
-# install most of the patroni dependencies from ubuntu packages
-apt-cache depends patroni \
-        | sed -n -e 's/.* Depends: \(python3-.\+\)$/\1/p' \
-        | grep -Ev '^python3-(sphinx|etcd|consul|kazoo|kubernetes)' \
-        | xargs apt-get install -y "${BUILD_PACKAGES[@]}" python3-pystache python3-requests
+# 2. Install only minimal build tools (no frozen python3-* apt libraries)
+apt-get install -y --no-install-recommends "${BUILD_PACKAGES[@]}"
 
-pip3 install setuptools --break-system-packages
+# 3. Create the virtual environment and upgrade core packaging tools
+python3 -m venv "$VENV_PATH"
+"$VENV_PATH/bin/pip" install --no-cache-dir --upgrade pip setuptools wheel
 
+# 4. Install Patroni and optional extras via pip
 if [ "$DEMO" != "true" ]; then
     EXTRAS=",etcd,consul,zookeeper,aws"
-    apt-get install -y \
-        python3-etcd \
-        python3-consul \
-        python3-kazoo \
-        python3-boto3 \
-        python3-botocore \
-        python3-cachetools \
-        python3-pyasn1-modules \
-        python3-rsa \
-        python3-s3transfer \
-        python3-babel
-
-    find /usr/share/python-babel-localedata/locale-data -type f ! -name 'en_US*.dat' -delete
-
-    pip3 install protobuf \
-            'git+https://github.com/zalando/pg_view.git@master#egg=pg-view' --break-system-packages
+    "$VENV_PATH/bin/pip" install --no-cache-dir \
+        protobuf \
+        "git+https://github.com/zalando/pg_view.git@master#egg=pg-view"
 else
     EXTRAS=""
 fi
 
-pip3 install "patroni[kubernetes$EXTRAS]==$PATRONIVERSION" --break-system-packages
+"$VENV_PATH/bin/pip" install --no-cache-dir "patroni[kubernetes$EXTRAS]==$PATRONIVERSION"
 
-for d in /usr/local/lib/python3.14 /usr/lib/python3; do
-    cd $d/dist-packages
-    find . -type d -name tests -print0 | xargs -0 rm -fr
-    find . -type f -name 'test_*.py*' -delete
-done
-find . -type f -name 'unittest_*.py*' -delete
-find . -type f -name '*_test.py' -delete
-find . -type f -name '*_test.cpython*.pyc' -delete
+# 5. Strip test files from the venv dynamically (no hardcoded Python version)
+SITE_PACKAGES=$("$VENV_PATH/bin/python" -c "import site; print(site.getsitepackages()[0])")
+find "$SITE_PACKAGES" -type d -name "tests" -print0 | xargs -0 rm -rf
+find "$SITE_PACKAGES" -type f \( \
+    -name 'test_*.py*' -o \
+    -name 'unittest_*.py*' -o \
+    -name '*_test.py' -o \
+    -name '*_test.cpython*.pyc' \
+\) -delete
 
-# Clean up
+# 6. Clean up build tools and apt caches
 apt-get purge -y "${BUILD_PACKAGES[@]}"
 apt-get autoremove -y
 apt-get clean
 rm -rf /var/lib/apt/lists/* \
-        /var/cache/debconf/* \
-        /root/.cache \
-        /usr/share/doc \
-        /usr/share/man \
-        /usr/share/locale/?? \
-        /usr/share/locale/??_?? \
-        /usr/share/info
+       /var/cache/debconf/* \
+       /root/.cache \
+       /usr/share/doc \
+       /usr/share/man \
+       /usr/share/locale/?? \
+       /usr/share/locale/??_?? \
+       /usr/share/info
 find /var/log -type f -exec truncate --size 0 {} \;
